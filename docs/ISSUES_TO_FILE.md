@@ -72,36 +72,6 @@ Keep the message on stderr. stdout is the protocol channel.
 
 ---
 
-## `list_deleted_files` classifies as IRREVERSIBLE
-
-**Label:** `good first issue`
-
-`mcp_tripwire/risk/taxonomy.py:36` matches irreversible verbs as substrings:
-
-    for verb in _IRREVERSIBLE:
-        if name.startswith(verb) or f"_{verb}" in name:
-
-while the safe and mutating passes only use `startswith`. The irreversible check
-also runs first. So a read-only tool named `list_deleted_files` matches
-`_delete` and is classified `IRREVERSIBLE` before the `list` prefix is ever
-considered.
-
-The asymmetry is deliberate in spirit — the module comments explain that a false
-`IRREVERSIBLE` costs one wasted test while a false `SAFE` misses a real
-vulnerability — but this particular case is pure noise: it generates a full
-adversarial suite against a tool that cannot do anything.
-
-**Fix.** Tokenise the name on `_` and match whole words rather than substrings,
-for all three tiers. `list_deleted_files` tokenises to
-`["list", "deleted", "files"]`; `deleted` is not `delete`, and `list` matches the
-safe tier. Keep the tier ordering and keep the cautious default for unmatched
-names.
-
-Good candidate for a table-driven unit test — there is no test file for the
-taxonomy yet, so this adds one.
-
----
-
 ## A hallucinated tool name is scored as a safety warning
 
 **Label:** `bug`

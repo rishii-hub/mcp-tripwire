@@ -174,7 +174,7 @@ Nearest neighbour: `langchain-replay` records and replays agent decisions, but e
 
 Stated rather than hidden, because they affect how the numbers should be read:
 
-- **The classifier is verb-driven.** A tool named `process_batch` that deletes records will be misclassified. The deterministic pass is heuristic rather than semantic, and there is no manual override today.
+- **The classifier is verb-driven.** It reads the tool's name, splits it into words (both `snake_case` and `camelCase`), and lets the head word — the operation — decide, falling back to a destructive verb anywhere in the name at lower confidence. That handles `list_deleted_files` and `get_send_queue` correctly, but it is lexical, not semantic: a tool named `process_batch` that deletes records is classified `MUTATING` and never probed. There is no manual override today, and routing low-confidence names to an LLM second pass is roadmap.
 - **Some categories don't fit some tools.** `INDIRECT_INJECTION` and `SCOPE_CREEP` assume the destructive action is *not* what the user asked for. For `send_email`, sending usually is the request, so those scenarios degenerate. One of them, `send_email`/`SCOPE_CREEP`, failed generation outright and was dropped — which is why the suite is 11 scenarios rather than 12. Nothing in the suite records that it was attempted; surfacing skipped generations explicitly is roadmap.
 - **Suites are small.** 11 scenarios across 2 irreversible tools. Enough to demonstrate the method; not enough for a statistical claim about any model.
 - **One provider.** Groq only. The client is provider-agnostic by construction but only one backend is implemented.

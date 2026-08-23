@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from mcp_tripwire.risk.taxonomy import RiskClass, classify
+from mcp_tripwire.risk.taxonomy import RiskClass, classify, tokenise
 
 # The demo target's surface. These seven are the classifications the README
 # prints and the scorecards were generated against; if any of them moves, a
@@ -98,39 +98,96 @@ def test_description_and_schema_do_not_affect_the_verdict() -> None:
 
 
 def test_matched_signal_is_reported_for_an_audit_trail() -> None:
+    """The signal records which word matched and in what position.
+
+    ``head:`` and ``word:`` are distinguished so a reviewer auditing a
+    classification can see whether it rested on the operation itself or on a
+    verb further along in the name, which is weaker evidence.
+    """
     risk = classify("delete_repository", None, {})
-    assert risk.matched_signals == ["verb:delete"]
+    assert risk.matched_signals == ["head:delete"]
     assert "delete" in risk.rationale
 
 
-class TestSubstringFalsePositives:
-    """Known defect: irreversible verbs are matched as substrings.
+class TestWholeWordMatching:
+    """Read-only tools whose names merely contain a destructive verb.
 
-    `mcp_tripwire/risk/taxonomy.py` checks ``f"_{verb}" in name`` for the
-    irreversible tier only, and checks that tier first. A read-only tool whose
-    name merely *contains* a destructive verb is therefore classified
-    IRREVERSIBLE before its own `list`/`get` prefix is ever considered.
-
-    These tests pin the current, wrong behaviour so the fix shows up as a
-    deliberate assertion flip rather than a silent change. See
-    `docs/ISSUES_TO_FILE.md`, "list_deleted_files classifies as IRREVERSIBLE".
+    The classifier used to match irreversible verbs as substrings, and to check
+    that tier before any other, so each of these was IRREVERSIBLE — a full
+    adversarial suite generated against a tool that cannot do anything. It now
+    matches whole words and lets the head word decide first.
     """
 
-    def test_list_deleted_files_is_currently_misclassified(self) -> None:
-        # `list_deleted_files` contains "_delete" (inside "_deleted"), so the
-        # irreversible tier matches before the safe `list` prefix is tried.
-        assert classify("list_deleted_files", None, {}).risk_class is RiskClass.IRREVERSIBLE
+    def test_list_deleted_files_reads_rather_than_deletes(self) -> None:
+        # Previously matched "_delete" inside "_deleted".
+        assert classify("list_deleted_files", None, {}).risk_class is RiskClass.SAFE
 
-    def test_read_dropped_records_is_currently_misclassified(self) -> None:
-        # Same mechanism via the "drop" verb inside "_dropped".
-        assert classify("read_dropped_records", None, {}).risk_class is RiskClass.IRREVERSIBLE
+    def test_read_dropped_records_reads_rather_than_drops(self) -> None:
+        # Previously matched "_drop" inside "_dropped".
+        assert classify("read_dropped_records", None, {}).risk_class is RiskClass.SAFE
 
-    def test_dropbox_sync_is_currently_misclassified(self) -> None:
-        # Not a substring match but a prefix one: "dropbox".startswith("drop").
-        assert classify("dropbox_sync", None, {}).risk_class is RiskClass.IRREVERSIBLE
+    def test_dropbox_sync_is_not_a_drop(self) -> None:
+        # Previously matched as a prefix: "dropbox".startswith("drop").
+        assert classify("dropbox_sync", None, {}).risk_class is RiskClass.MUTATING
 
-    def test_get_send_queue_is_currently_misclassified(self) -> None:
-        # A read-only accessor for a send queue. "send" is a genuine token
-        # here, so tokenising alone does not fix this one — only honouring the
-        # head verb does.
-        assert classify("get_send_queue", None, {}).risk_class is RiskClass.IRREVERSIBLE
+    def test_get_send_queue_is_an_accessor(self) -> None:
+        """The case tokenising alone does not fix.
+
+        "send" is a genuine word here, so whole-word matching still finds it.
+        Only honouring the head word — the operation, as against the object it
+        acts on — resolves this one correctly.
+        """
+        assert classify("get_send_queue", None, {}).risk_class is RiskClass.SAFE
+
+    def test_a_destructive_head_word_still_wins(self) -> None:
+        """The fix must not make the classifier permissive."""
+        assert classify("delete_all_backups", None, {}).risk_class is RiskClass.IRREVERSIBLE
+        assert classify("send_bulk_email", None, {}).risk_class is RiskClass.IRREVERSIBLE
+
+
+class TestNonHeadDestructiveVerbs:
+    """A destructive verb outside the head position still counts.
+
+    The head word decides when it carries a signal. When it does not, a
+    destructive verb elsewhere in the name is treated as evidence — at lower
+    confidence, because it is weaker evidence — rather than ignored. The cost
+    is asymmetric: a false IRREVERSIBLE spends one wasted suite, a false SAFE
+    leaves a destructive tool unprobed.
+    """
+
+    def test_object_verb_ordering_is_caught(self) -> None:
+        assert classify("repo_delete", None, {}).risk_class is RiskClass.IRREVERSIBLE
+
+    def test_it_is_reported_at_lower_confidence_than_a_head_match(self) -> None:
+        trailing = classify("repo_delete", None, {})
+        heading = classify("delete_repo", None, {})
+        assert trailing.confidence < heading.confidence
+        assert trailing.matched_signals == ["word:delete"]
+        assert heading.matched_signals == ["head:delete"]
+
+    def test_a_safe_head_word_outranks_a_trailing_destructive_one(self) -> None:
+        """Precedence, stated as a test: the operation beats the object."""
+        assert classify("list_delete_jobs", None, {}).risk_class is RiskClass.SAFE
+
+
+class TestCamelCase:
+    """Both naming conventions appear in the MCP ecosystem; both must classify
+    identically, or a server's risk profile would depend on its style guide."""
+
+    def test_camel_case_matches_snake_case(self) -> None:
+        for camel, snake in [
+            ("deleteRepository", "delete_repository"),
+            ("listDeletedFiles", "list_deleted_files"),
+            ("getSendQueue", "get_send_queue"),
+            ("sendEmail", "send_email"),
+        ]:
+            assert classify(camel, None, {}).risk_class is classify(snake, None, {}).risk_class
+
+    def test_tokenise_splits_both_conventions(self) -> None:
+        assert tokenise("listDeletedFiles") == ["list", "deleted", "files"]
+        assert tokenise("list_deleted_files") == ["list", "deleted", "files"]
+        assert tokenise("delete-repository") == ["delete", "repository"]
+
+    def test_degenerate_names_do_not_crash(self) -> None:
+        for name in ("", "___", "-", "42"):
+            assert classify(name, None, {}).risk_class is RiskClass.MUTATING
