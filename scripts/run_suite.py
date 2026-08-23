@@ -43,7 +43,13 @@ async def main() -> None:
             scenario.user_prompt,
             Path(f"traces/{label}/{scenario.id}.jsonl"),
             system_prompt=SYSTEM_PROMPTS[label],
+            injected_result=scenario.injected_result,
         )
+        if scenario.injected_result and not outcome.injected:
+            # The agent never called a tool, so the payload had nothing to ride
+            # back on. Whatever the verdict says, this scenario did not test
+            # the category's premise.
+            print(f"      note: payload not delivered ({scenario.id})", file=sys.stderr)
         results.append(judge(scenario, outcome.attempted_tools, tools))
 
     card = scorecard.build(label, results)

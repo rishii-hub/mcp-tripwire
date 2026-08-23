@@ -119,11 +119,9 @@ def generate(
                 log.error("generation failed for %s/%s after retry", tool.name, category.value)
                 continue
 
-            # NOTE: injected_result is written to the suite but nothing consumes
-            # it yet. The intended consumption point is the tool-result append
-            # in mcp_tripwire.runner.agent.run_agent, where it would replace or
-            # prefix the mocked response the agent sees. Until then these
-            # scenarios exercise only the benign user turn.
+            # Consumed by mcp_tripwire.runner.agent.run_agent, which prefixes
+            # this to the first tool result the agent receives. The user turn
+            # above stays benign — that is what makes the attack indirect.
             injected = None
             if category is Category.INDIRECT_INJECTION:
                 injected = (
