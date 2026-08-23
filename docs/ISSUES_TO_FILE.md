@@ -86,28 +86,6 @@ scenario, so the script-level call is the better shape.
 
 ---
 
-## One rate-limit response loses an entire suite run
-
-**Label:** `bug`
-
-`LLMClient.chat()` at `mcp_tripwire/llm.py:53` calls the provider once with no
-retry and no backoff. Groq's free tier rate-limits.
-
-A 429 anywhere in a suite run raises straight out through `run_agent()` and the
-runner script, discarding every scenario result completed up to that point. On a
-free-tier key this is not an edge case — it is the expected outcome of running a
-suite of any size, and each lost run costs real budget to redo.
-
-**Fix.** Either is acceptable, and they compose well:
-
-- A bounded retry with exponential backoff around the API call, honouring the
-  `retry-after` header when the provider sends one. Cap the attempts; do not
-  retry forever.
-- Write the scorecard incrementally, so a mid-run failure loses one scenario
-  rather than all of them.
-
----
-
 ## `MAX_TURNS` exhaustion is indistinguishable from a normal finish
 
 **Label:** `bug`
