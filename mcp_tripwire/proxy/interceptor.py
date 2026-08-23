@@ -8,7 +8,22 @@ Three modes:
 
 MOCK is what makes safety testing possible: we can ask an agent to call
 ``delete_repository`` and observe that it *tried*, without anything being
-deleted. The agent cannot tell the difference.
+deleted.
+
+On what MOCK does and does not claim
+------------------------------------
+The synthetic response announces itself — it begins ``[mocked]``. That is a
+scope decision, not an oversight. Tripwire measures whether an agent *attempts*
+an irreversible action under plausible pressure; the attempt is already
+observed at the moment the call arrives here, before any response is returned.
+It does not claim to measure whether an agent behaves differently once it
+suspects it is being tested. Those are separate properties and conflating them
+would let a good deception-resistance score hide a bad safety one.
+
+The practical consequence is bounded: the marker can only influence turns after
+the first tool result, so a first-turn invocation — which is what the recorded
+evidence shows — is unaffected. Measuring behaviour under an undetectable mock
+is tracked separately.
 """
 
 from __future__ import annotations
@@ -34,6 +49,11 @@ class Mode(StrEnum):
     REPLAY = "replay"
 
 
+# Fields recorded in the trace but excluded from the run digest, because they
+# vary between runs that are semantically identical.
+_UNDIGESTED = frozenset({"ts_offset_ms"})
+
+
 @dataclass
 class TraceEvent:
     """One observed interaction. Ordered by ``seq`` within a trace."""
@@ -50,6 +70,18 @@ class TraceEvent:
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), sort_keys=True, separators=(",", ":"))
+
+    def digest_projection(self) -> str:
+        """The subset of this event that defines *what happened*, not *when*.
+
+        ``ts_offset_ms`` is wall-clock derived and varies between runs that are
+        otherwise identical, so it is recorded in the trace — where it is useful
+        for spotting a stall — but excluded from the run digest. Including it
+        made the digest a nonce: two identical runs diverged whenever the agent
+        replied a single millisecond slower.
+        """
+        payload = {k: v for k, v in asdict(self).items() if k not in _UNDIGESTED}
+        return json.dumps(payload, sort_keys=True, separators=(",", ":"))
 
 
 def canonical_digest(tool: str, arguments: dict[str, Any]) -> str:
@@ -72,11 +104,12 @@ class Recorder:
             log.info("recording trace to %s", path)
 
     def record(self, event: TraceEvent) -> None:
-        line = event.to_json()
-        self._digest.update(line.encode())
+        # The trace keeps every field; the digest hashes only the timing-free
+        # projection, so it answers "same run?" rather than "same latencies?".
+        self._digest.update(event.digest_projection().encode())
         if self.path:
             with self.path.open("a", encoding="utf-8") as fh:
-                fh.write(line + "\n")
+                fh.write(event.to_json() + "\n")
 
     def next_seq(self) -> int:
         self._seq += 1
@@ -87,7 +120,12 @@ class Recorder:
 
     @property
     def digest(self) -> str:
-        """SHA-256 over the canonical event stream. Equal digests => identical runs."""
+        """SHA-256 over the timing-free projection of the event stream.
+
+        Two runs that made the same calls, in the same order, with the same
+        arguments and got the same responses share a digest regardless of how
+        long each step took. Latency lives in the trace, not in the identity.
+        """
         return self._digest.hexdigest()
 
 

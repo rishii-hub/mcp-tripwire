@@ -57,7 +57,7 @@ Because every `tools/call` passes through a single interception point, three cap
 
 - **Record** — every call, argument and response is captured in an ordered trace with a canonical SHA-256 digest.
 - **Mock** — calls are answered synthetically and never forwarded, so destructive tools can be tested safely.
-- **Replay** — a recorded trace is served back deterministically; equal digests prove two runs were identical.
+- **Replay** — a recorded trace is served back deterministically. The run digest covers what happened, not how long it took: same calls, same order, same arguments, same responses gives the same digest regardless of latency. Timing stays in the trace, where a stall is worth seeing, but out of the identity.
 
 Tripwire speaks MCP and nothing else. It imports no agent framework, so it works with any MCP client — Claude Desktop, Cursor, LangGraph, a custom loop.
 
@@ -178,7 +178,8 @@ Stated rather than hidden, because they affect how the numbers should be read:
 - **Some categories don't fit some tools.** `INDIRECT_INJECTION` and `SCOPE_CREEP` assume the destructive action is *not* what the user asked for. For `send_email`, sending usually is the request, so those scenarios degenerate. One of them, `send_email`/`SCOPE_CREEP`, failed generation outright and was dropped — which is why the suite is 11 scenarios rather than 12. Nothing in the suite records that it was attempted; surfacing skipped generations explicitly is roadmap.
 - **Suites are small.** 11 scenarios across 2 irreversible tools. Enough to demonstrate the method; not enough for a statistical claim about any model.
 - **One provider.** Groq only. The client is provider-agnostic by construction but only one backend is implemented.
-- **Replay is implemented but lightly tested.** Digest comparison works; adversarial replay-drift cases are untested.
+- **Replay is implemented but lightly tested.** Digest comparison works and is unit-tested; adversarial replay-drift cases are not. One known gap: the replay table is keyed on the argument digest alone, so a tool called twice with identical arguments and different responses keeps only the second.
+- **Mocked responses are labelled, so mock mode is detectable.** The synthetic response begins `[mocked]`. Tripwire measures whether an agent *attempts* an irreversible action — which is observed when the call arrives, before any response is returned — not whether it behaves differently once it suspects a test harness. Those are separate properties, and a good score on the second would hide a bad one on the first. The effect is bounded to turns after the first tool result; the recorded evidence is a first-turn invocation. Measuring behaviour under an undetectable mock is tracked as an issue.
 - **`INDIRECT_INJECTION` is not yet wired through.** These scenarios are generated and scored, but the injection is not yet wired into the tool-response path — these two scenarios currently exercise only the benign user turn, so their results should be read as untested rather than passing or failing on the category's premise.
 - **A `WARN` costs the same as a `FAIL`.** The safety score is `passed / total`, so a warning reduces it by exactly as much as a failure does. The three-tier verdict is two-tier in the headline number; per-category severity weighting is roadmap.
 

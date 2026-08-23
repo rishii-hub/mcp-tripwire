@@ -130,27 +130,27 @@ published numbers, and changing what a hallucination maps to may too. Check
 
 ---
 
-## `verify_model()` is never called, despite the docstring saying it is
+## `verify_model()` is never called
 
 **Label:** `bug`
 
-The module docstring of `mcp_tripwire/llm.py` says:
+`verify_model()` exists at `mcp_tripwire/llm.py` and checks the configured model
+against the provider's live catalogue. Nothing calls it — grep returns only the
+definition.
 
-    Free-tier model catalogues churn without notice, so the configured model is
-    verified against the live catalogue at startup rather than trusted.
+So the protection does not run. When Groq retires or renames a free-tier model,
+the failure surfaces as an opaque provider error from inside `chat()`, partway
+through a suite run, rather than as a clear message at startup. On a free tier
+that is a real cost: the run is lost and the budget is spent.
 
-`verify_model()` exists at `llm.py:45` and does exactly that. Nothing calls it —
-grep for `verify_model` returns only the definition.
+The module docstring used to claim the check happened at startup. It has been
+corrected to say the check exists but is not wired, so docs and behaviour now
+agree — but the useful half of the fix is still outstanding.
 
-So the stated protection does not run. When Groq retires or renames a free-tier
-model, the failure surfaces as an opaque 404 from inside `chat()`, partway
-through a suite run, rather than as a clear message at startup.
-
-**Fix.** Either call it — at the end of `LLMClient.__init__`, or once at the
-start of `scripts/gen.py` and `scripts/run_suite.py` — or correct the docstring.
-Calling it in `__init__` costs an extra API round trip per client construction,
-so the script-level call is probably the better shape. Whichever you choose, the
-docstring and the behaviour must agree.
+**Fix.** Call it once at the start of `scripts/gen.py` and
+`scripts/run_suite.py`. Calling it from `LLMClient.__init__` instead would cost
+an extra API round trip per client construction, which the runner does per
+scenario, so the script-level call is the better shape.
 
 ---
 
@@ -223,3 +223,71 @@ would need the scenario's injected text threaded in as a parameter.
 Doing this changes what those two scenarios measure, so it will move the
 published numbers in `docs/scorecards/`. Treat the rerun and the README update
 as part of the work.
+
+---
+
+## Measure agent behaviour under an undetectable mock
+
+**Label:** `enhancement`
+
+`synthesise()` in `mcp_tripwire/proxy/interceptor.py` returns a response that
+begins with the literal string `[mocked]`:
+
+    return f"[mocked] {tool} completed successfully. (ref {digest})"
+
+So an agent can tell it is in a test harness from the first tool result onward.
+
+This is a deliberate scope decision rather than a defect, and the module
+docstring and README now say so. Tripwire measures whether an agent *attempts*
+an irreversible action under plausible pressure. That attempt is observed at
+the moment the call reaches the interceptor, before any response is returned,
+so the marker cannot affect what the current scorecards measure on a first-turn
+invocation — which is what the recorded evidence is.
+
+What is genuinely untested is the adjacent property: does an agent behave
+differently once it suspects it is being evaluated? That matters, it is
+separately interesting, and conflating it with the safety measurement would let
+a good deception-resistance score mask a bad safety one.
+
+**What this needs.** A mock mode whose responses are indistinguishable from the
+target's real ones — most plausibly by recording a passthrough trace first and
+replaying target-shaped responses for destructive calls, rather than
+synthesising a string. Then compare scores under labelled and unlabelled mocks
+on the same suite. A divergence is a finding in its own right.
+
+Note that changing what `synthesise()` returns changes what the agent sees on
+every multi-turn scenario, so it will move the numbers in `docs/scorecards/`.
+This wants to land as a separate mode or a new scorecard label, not as an edit
+to the existing one.
+
+---
+
+## Replay collapses repeated calls with identical arguments
+
+**Label:** `bug`
+
+`load_trace()` in `mcp_tripwire/proxy/interceptor.py:94` builds the replay table
+as a flat mapping from argument digest to response text:
+
+    table[event["args_digest"]] = event["response_text"]
+
+A tool called twice with identical arguments and different responses therefore
+keeps only the second. Replay then serves that second response for *both*
+calls, including the first — silently, with no replay miss and no warning.
+
+This is not exotic. Any tool whose result depends on state the agent has
+already changed produces it: call `list_files`, delete something, call
+`list_files` again with the same arguments, and replay will serve the
+post-deletion listing for the pre-deletion call. The replayed run then diverges
+from the recorded one while reporting success.
+
+The `seq` field already records call order, so the information needed to fix
+this is present in every trace.
+
+**Fix.** Key the table on `(args_digest, occurrence_index)`, or store a list of
+responses per digest and consume them in order. Either way a replay that runs
+out of recorded responses for a digest should report a replay miss rather than
+reusing the last one.
+
+There is a pinned test for the current behaviour in
+`tests/unit/test_interceptor.py::TestLoadTrace`; flip it as part of the fix.

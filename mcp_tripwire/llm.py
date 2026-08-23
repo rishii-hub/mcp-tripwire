@@ -1,7 +1,10 @@
 ﻿"""Provider-agnostic chat client with tool calling.
 
-Free-tier model catalogues churn without notice, so the configured model is
-verified against the live catalogue at startup rather than trusted.
+Free-tier model catalogues churn without notice. ``verify_model()`` checks the
+configured model against the live catalogue, but nothing calls it yet: when a
+model is retired the failure surfaces as a provider error from inside
+``chat()``, partway through a run, rather than as a clear message at startup.
+Wiring it into the suite scripts is tracked in docs/ISSUES_TO_FILE.md.
 """
 
 from __future__ import annotations

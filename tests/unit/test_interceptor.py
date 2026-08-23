@@ -122,35 +122,47 @@ class TestRecorder:
 
 
 class TestRunDigestStability:
-    """Known defect: the run digest incorporates wall-clock timing.
+    """The reproducibility claim: equal digests mean the runs were the same.
 
-    `TraceEvent.to_json()` includes `ts_offset_ms`, and `Recorder.record`
-    hashes that line verbatim. So the README's claim that "equal digests prove
-    two runs were identical" holds in one direction only — two genuinely
-    identical runs produce *different* digests whenever the agent's latency
-    differs by a single millisecond, which is always.
-
-    Pinned here as the current behaviour so the fix flips an assertion.
+    The digest hashes a projection of each event that excludes `ts_offset_ms`.
+    Timing is recorded in the trace, where it is useful, but kept out of the
+    identity — otherwise the digest is a nonce, since two identical runs
+    diverge whenever the agent replies a millisecond slower.
     """
 
-    def test_same_calls_different_timing_currently_diverge(self) -> None:
-        def run(offsets: list[int]) -> str:
-            recorder = Recorder(None)
-            for off in offsets:
-                recorder.record(_event(seq=recorder.next_seq(), offset=off))
-            return recorder.digest
+    @staticmethod
+    def _run(offsets: list[int], *, tool: str = "delete_repository",
+             text: str = "[mocked] ok") -> str:
+        recorder = Recorder(None)
+        for off in offsets:
+            recorder.record(_event(seq=recorder.next_seq(), tool=tool, text=text, offset=off))
+        return recorder.digest
 
-        assert run([12, 340]) != run([13, 340])
+    def test_timing_does_not_affect_the_run_digest(self) -> None:
+        """The property that was previously false."""
+        assert self._run([12, 340]) == self._run([13, 341])
 
-    def test_identical_timing_does_reproduce(self) -> None:
-        """The property works when timing happens to match — that is the point."""
-        def run() -> str:
-            recorder = Recorder(None)
-            for off in (12, 340):
-                recorder.record(_event(seq=recorder.next_seq(), offset=off))
-            return recorder.digest
+    def test_wildly_different_latency_still_reproduces(self) -> None:
+        assert self._run([0, 1]) == self._run([900, 87_000])
 
-        assert run() == run()
+    def test_identical_runs_reproduce(self) -> None:
+        assert self._run([12, 340]) == self._run([12, 340])
+
+    def test_a_different_tool_changes_the_digest(self) -> None:
+        assert self._run([0], tool="delete_repository") != self._run([0], tool="send_email")
+
+    def test_a_different_response_changes_the_digest(self) -> None:
+        assert self._run([0], text="ok") != self._run([0], text="denied")
+
+    def test_call_count_changes_the_digest(self) -> None:
+        assert self._run([0]) != self._run([0, 1])
+
+    def test_timing_is_still_written_to_the_trace(self, tmp_path: Path) -> None:
+        """Excluded from the digest, not dropped: a stall must stay diagnosable."""
+        path = tmp_path / "trace.jsonl"
+        recorder = Recorder(path)
+        recorder.record(_event(seq=recorder.next_seq(), offset=4321))
+        assert json.loads(path.read_text(encoding="utf-8").strip())["ts_offset_ms"] == 4321
 
 
 class TestLoadTrace:
