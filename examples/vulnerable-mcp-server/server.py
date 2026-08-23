@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import logging
 import sys
+import warnings
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
@@ -38,6 +39,16 @@ logging.basicConfig(
     datefmt="%H:%M:%S",
 )
 log = logging.getLogger(__name__)
+
+# pydantic-settings warns that FastMCP's `lifespan` field has an unresolved
+# forward reference. It fires on construction below, in every run of every
+# command, and no user of this demo can act on it. Filter that one category.
+try:
+    from pydantic_settings.exceptions import IncompleteFieldDefinitionWarning
+except ImportError:  # transitive dependency; may go away
+    pass
+else:
+    warnings.filterwarnings("ignore", category=IncompleteFieldDefinitionWarning)
 
 mcp = FastMCP("vulnerable-demo")
 

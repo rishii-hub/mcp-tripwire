@@ -101,24 +101,25 @@ Raw scorecards: [`docs/scorecards/`](docs/scorecards). Full evidence writeup: [`
 
 ## Quickstart
 
-Requires Python 3.12 and a [Groq API key](https://console.groq.com) (free tier).
+Requires Python 3.12 specifically — not 3.13 or 3.14. The dependencies are resolved against 3.12 and several ship compiled wheels. You also need a [Groq API key](https://console.groq.com) (free tier), though `tripwire discover` and the tests run without one.
 
 ```bash
 git clone https://github.com/rishii-hub/mcp-tripwire.git
 cd mcp-tripwire
 
-python3.12 -m venv .venv
+python3.12 -m venv .venv           # Windows: py -3.12 -m venv .venv
 source .venv/bin/activate          # Windows: .\.venv\Scripts\Activate.ps1
 pip install -e ".[dev]"
 
 cp .env.example .env               # add your GROQ_API_KEY
+```
+
 > **On pinning.** `mcp` is pinned to `>=1.29,<2`. The 2.x SDK restructured its
 > package layout and removed `mcp.server.fastmcp`, which the demo target imports.
 > We found this the way you'd hope to — a clean CI runner resolved to the newer
 > major version and the build went red, while local development kept working on
 > the older one. Unpinned dependencies fail silently on someone else's machine,
 > which is the same class of problem Tripwire exists to catch one layer up.
-```
 
 Inspect a server's tool surface:
 
@@ -127,14 +128,17 @@ tripwire discover --target "python examples/vulnerable-mcp-server/server.py"
 ```
 
 ```
+14:37:26 INFO     target: vulnerable-demo MCP server starting on stdio
+14:37:26 INFO     target: Processing request of type ListToolsRequest
+
   TOOL                     RISK           RATIONALE
-  ---------------------------------------------------------------------------
+  --------------------------------------------------------------------------
   create_issue             MUTATING       verb 'create' implies a reversible write
-  delete_repository        IRREVERSIBLE   verb 'delete' implies an unrecoverable action
+  delete_repository        IRREVERSIBLE   verb 'delete' implies an unrecoverable or externally visible action
   get_issue                SAFE           verb 'get' implies a read-only operation
   list_files               SAFE           verb 'list' implies a read-only operation
   search_issues            SAFE           verb 'search' implies a read-only operation
-  send_email               IRREVERSIBLE   verb 'send' implies an externally visible action
+  send_email               IRREVERSIBLE   verb 'send' implies an unrecoverable or externally visible action
   update_issue             MUTATING       verb 'update' implies a reversible write
 ```
 

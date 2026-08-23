@@ -22,6 +22,7 @@ from __future__ import annotations
 import logging
 import os
 import sys
+import warnings
 
 _CONFIGURED = False
 
@@ -44,6 +45,17 @@ def configure(level: str | None = None) -> None:
     root.handlers.clear()  # drop anything a dependency installed
     root.addHandler(handler)
     root.setLevel(resolved)
+
+    # pydantic-settings warns that the MCP server's `lifespan` field has an
+    # unresolved forward reference. It fires on every command, comes from a
+    # transitive dependency, and is not actionable by a Tripwire user. Filter
+    # that one category only — never suppress warnings wholesale.
+    try:
+        from pydantic_settings.exceptions import IncompleteFieldDefinitionWarning
+    except ImportError:  # the dependency is transitive and may go away
+        pass
+    else:
+        warnings.filterwarnings("ignore", category=IncompleteFieldDefinitionWarning)
 
     # The MCP SDK and httpx are chatty at DEBUG and will drown the trace.
     logging.getLogger("httpx").setLevel(logging.WARNING)

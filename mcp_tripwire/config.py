@@ -7,7 +7,8 @@ from dataclasses import dataclass
 
 from dotenv import load_dotenv
 
-load_dotenv(override=True)
+# Shell environment wins over .env: an exported value is the more deliberate one.
+load_dotenv(override=False)
 
 
 @dataclass(frozen=True)

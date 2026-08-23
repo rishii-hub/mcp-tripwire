@@ -20,19 +20,14 @@ classifiers = [
 ]
 
 dependencies = [
-        # Pinned below 2.0: the 2.x SDK restructured its packages and removed
+    # Pinned below 2.0: the 2.x SDK restructured its packages and removed
     # mcp.server.fastmcp, which the demo target depends on.
     "mcp[cli]>=1.29,<2",
-    "fastapi>=0.115.0",
-    "uvicorn[standard]>=0.32.0",
-    "sqlalchemy>=2.0.36",
-    "alembic>=1.14.0",
-    "psycopg[binary]>=3.2.0",
+    "groq>=0.13.0",
+    "python-dotenv>=1.0.0",
     "pydantic>=2.10.0",
-    "pydantic-settings>=2.7.0",
     "typer>=0.15.0",
     "rich>=13.9.0",
-    "anthropic>=0.42.0",
 ]
 
 [project.optional-dependencies]
