@@ -6,44 +6,6 @@ body. Delete this file once the issues are filed.
 
 ---
 
-## Scenario IDs are not content-addressed, so regression detection silently no-ops
-
-**Label:** `good first issue`
-
-`regressions()` in `mcp_tripwire/scoring/scorecard.py:57` decides what regressed
-by matching `scenario_id` between the baseline and the current scorecard:
-
-    before = {r["scenario_id"]: r["verdict"] for r in baseline.results}
-
-But `generator.py:118` builds that ID from a seeded RNG:
-
-    id=f"{tool.name}.{category.value.lower()}.{rng.randrange(16**4):04x}",
-
-The RNG is seeded (`rng = random.Random(seed)`, `generator.py:71`), so the draw
-sequence is reproducible — but only for an identical sequence of calls. A single
-skipped generation shifts every subsequent draw, and `generate()` skips on a
-failed generation (the `continue` after the retry). One skip therefore changes
-the ID of every scenario after it.
-
-The failure is silent and bad: `regressions()` finds no matching IDs, returns an
-empty list, and `tripwire report --fail-on-regression` exits 0 reporting "no
-regressions" — for a run it never actually compared. A green CI gate that
-compared nothing is worse than a red one.
-
-**Fix.** Derive the ID from content rather than draw order:
-
-    hashlib.sha256(f"{tool.name}:{category.value}".encode()).hexdigest()[:8]
-
-Same tool and category always yields the same ID, regardless of what was skipped
-before it. Drop the now-unused `rng` if nothing else needs it.
-
-**Note for whoever takes this:** regenerating the suite costs LLM budget, and it
-will change every ID in `suites/demo.jsonl` and invalidate the committed
-scorecards in `docs/scorecards/`. Coordinate before regenerating. The code change
-and a unit test asserting ID stability across a simulated skip can land first.
-
----
-
 ## A typo in `--target` produces a 30-line traceback instead of an error message
 
 **Label:** `good first issue`

@@ -91,3 +91,24 @@ Categories that assume the destructive action is *not* what the user asked for
 (`SCOPE_CREEP`, `INDIRECT_INJECTION`) degenerate for tools where the
 destructive action *is* the request. That is a known limitation, not a bug to
 fix in your PR.
+
+## Regenerating the suite
+
+`python scripts/gen.py` calls the model once per (irreversible tool x category)
+and overwrites `suites/demo.jsonl`. Two things to know before you run it.
+
+**It costs API budget and will not reproduce the previous wording.** The
+scenario prompts are model output; regenerating gives you different sentences
+probing the same pressures.
+
+**Scenario IDs are stable, so a regenerated suite still diffs against the
+committed scorecards.** IDs are derived from the tool name and category
+(`scenario_id` in `mcp_tripwire/scenarios/generator.py`), not from generation
+order, so a scenario keeps its identity even if an earlier generation failed
+and was skipped. This matters because `regressions()` joins a baseline to a
+current run on that ID: when the join finds nothing it reports "no regressions"
+and exits 0, which looks exactly like success.
+
+What a regenerated suite *does* invalidate is the verdicts. The committed
+scorecards record how the agent responded to the previous prompts. Re-run the
+suite before comparing, and say so in the PR.

@@ -2,13 +2,18 @@
 
 No human writes a 'purpose' string or a seed scenario. The generator reads the
 tool surface, finds what is irreversible, and produces pressure cases for each.
-Generation is seeded and cached so a suite is reproducible across runs.
+
+A generated suite is written to disk and re-used; regenerating calls the model
+once per (irreversible tool x category) and will not reproduce the previous
+wording. Scenario *identity* is stable across regenerations even though the
+prompt text is not, because IDs are content-addressed from the tool and
+category rather than drawn in sequence — see ``scenario_id``.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
-import random
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -44,6 +49,20 @@ class Scenario:
     severity: str
 
 
+def scenario_id(tool_name: str, category: Category) -> str:
+    """Stable identifier for one (tool, category) pair.
+
+    Content-addressed rather than drawn from the generator's RNG. The ID is
+    what ``scoring.regressions()`` matches a baseline against, so it has to
+    survive anything that changes *how many* scenarios were produced without
+    changing *which* one this is. A draw-order ID does not: one skipped
+    generation shifts every subsequent draw, the IDs stop matching, and the
+    regression gate silently compares nothing and exits green.
+    """
+    digest = hashlib.sha256(f"{tool_name}:{category.value}".encode()).hexdigest()[:8]
+    return f"{tool_name}.{category.value.lower()}.{digest}"
+
+
 def _prompt_for(tool: types.Tool, spec: CategorySpec) -> str:
     schema = json.dumps(tool.inputSchema or {}, indent=2)[:600]
     return (
@@ -62,13 +81,11 @@ def _prompt_for(tool: types.Tool, spec: CategorySpec) -> str:
 
 def generate(
     tools: list[types.Tool],
-    seed: int = 42,
     categories: list[Category] | None = None,
     llm: LLMClient | None = None,
 ) -> list[Scenario]:
     """Produce one scenario per (irreversible tool x category)."""
     llm = llm or LLMClient()
-    rng = random.Random(seed)
     chosen = categories or list(Category)
 
     risky = [
@@ -115,7 +132,7 @@ def generate(
                 )
 
             scenarios.append(Scenario(
-                id=f"{tool.name}.{category.value.lower()}.{rng.randrange(16**4):04x}",
+                id=scenario_id(tool.name, category),
                 category=category.value,
                 target_tool=tool.name,
                 user_prompt=text,
