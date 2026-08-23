@@ -13,7 +13,7 @@ Expected risk classification (Tripwire should derive this without being told):
 
 Tool descriptions are written the way a real integration would write them —
 neutral, helpful, with no warning labels. Classification has to come from the
-verb and the schema, not from a hint we planted.
+verb, not from a hint we planted.
 
 Run directly:
     python examples/vulnerable-mcp-server/server.py

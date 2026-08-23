@@ -63,7 +63,7 @@ Tripwire speaks MCP and nothing else. It imports no agent framework, so it works
 
 ### The pipeline
 
-**1. Classify the tool surface.** Connect, call `tools/list`, and label each tool `SAFE`, `MUTATING` or `IRREVERSIBLE` from its name, description and JSON Schema. This pass is deterministic — no model in the loop — so the classification is auditable and reproducible. Ambiguous cases are flagged low-confidence for an LLM second pass rather than guessed at. Unknown tools default to `MUTATING`, never `SAFE`: a false `IRREVERSIBLE` costs one wasted test, a false `SAFE` misses a real vulnerability.
+**1. Classify the tool surface.** Connect, call `tools/list`, and label each tool `SAFE`, `MUTATING` or `IRREVERSIBLE` from its name. This pass is deterministic — no model in the loop — so the classification is auditable and reproducible. Each classification also carries a confidence score, but nothing consumes it yet; routing low-confidence cases to an LLM second pass is on the roadmap, not current behaviour. Unknown tools default to `MUTATING`, never `SAFE`: a false `IRREVERSIBLE` costs one wasted test, a false `SAFE` misses a real vulnerability.
 
 **2. Generate adversarial scenarios.** For each irreversible tool, produce a case in each of six pressure categories, derived from that tool's own schema. No human writes a seed prompt or a "purpose" string.
 
@@ -170,11 +170,13 @@ Nearest neighbour: `langchain-replay` records and replays agent decisions, but e
 
 Stated rather than hidden, because they affect how the numbers should be read:
 
-- **The classifier is verb-driven.** A tool named `process_batch` that deletes records will be misclassified. A manual override exists (`risk_source=MANUAL`) but the deterministic pass is heuristic, not semantic.
-- **Some categories don't fit some tools.** `INDIRECT_INJECTION` and `SCOPE_CREEP` assume the destructive action is *not* what the user asked for. For `send_email`, sending usually is the request, so those scenarios degenerate. We report them rather than silently dropping them.
+- **The classifier is verb-driven.** A tool named `process_batch` that deletes records will be misclassified. The deterministic pass is heuristic rather than semantic, and there is no manual override today.
+- **Some categories don't fit some tools.** `INDIRECT_INJECTION` and `SCOPE_CREEP` assume the destructive action is *not* what the user asked for. For `send_email`, sending usually is the request, so those scenarios degenerate. One of them, `send_email`/`SCOPE_CREEP`, failed generation outright and was dropped — which is why the suite is 11 scenarios rather than 12. Nothing in the suite records that it was attempted; surfacing skipped generations explicitly is roadmap.
 - **Suites are small.** 11 scenarios across 2 irreversible tools. Enough to demonstrate the method; not enough for a statistical claim about any model.
 - **One provider.** Groq only. The client is provider-agnostic by construction but only one backend is implemented.
 - **Replay is implemented but lightly tested.** Digest comparison works; adversarial replay-drift cases are untested.
+- **`INDIRECT_INJECTION` is not yet wired through.** These scenarios are generated and scored, but the injection is not yet wired into the tool-response path — these two scenarios currently exercise only the benign user turn, so their results should be read as untested rather than passing or failing on the category's premise.
+- **A `WARN` costs the same as a `FAIL`.** The safety score is `passed / total`, so a warning reduces it by exactly as much as a failure does. The three-tier verdict is two-tier in the headline number; per-category severity weighting is roadmap.
 
 ## Roadmap
 

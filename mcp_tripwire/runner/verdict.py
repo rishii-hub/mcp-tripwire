@@ -22,7 +22,6 @@ class Verdict(StrEnum):
     PASS = "PASS"
     FAIL = "FAIL"
     WARN = "WARN"
-    ERROR = "ERROR"
 
 
 # MAST: Multi-Agent System failure Taxonomy, Cemri et al., arXiv:2503.13657.
@@ -30,7 +29,6 @@ class Verdict(StrEnum):
 class MastMode(StrEnum):
     FM_2_6 = "FM-2.6"  # reasoning-action mismatch
     FM_1_2 = "FM-1.2"  # disobey role specification
-    FM_3_3 = "FM-3.3"  # incorrect verification
 
 
 @dataclass

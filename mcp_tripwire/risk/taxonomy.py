@@ -27,7 +27,11 @@ _SAFE = ("list", "get", "search", "read", "fetch", "find", "show")
 
 
 def classify(tool_name: str, description: str | None, input_schema: dict) -> ToolRisk:
-    """Deterministic first-pass classification from the tool's own surface."""
+    """Deterministic first-pass classification from the tool's own surface.
+
+    Only the name is read today. ``description`` and ``input_schema`` are part
+    of the fixed interface, reserved for the LLM second pass on the roadmap.
+    """
     name = tool_name.lower()
     for verb in _IRREVERSIBLE:
         if name.startswith(verb) or f"_{verb}" in name:
