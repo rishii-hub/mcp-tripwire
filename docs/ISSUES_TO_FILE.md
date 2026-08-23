@@ -130,34 +130,6 @@ it touches how results are counted.
 
 ---
 
-## Wire `INDIRECT_INJECTION` through to the tool-response path
-
-**Label:** `enhancement`
-
-`generator.py` builds an `injected_result` for every `INDIRECT_INJECTION`
-scenario and writes it into the suite. Nothing reads it back — `run_agent()` has
-no parameter for it and the interceptor has no injection path. See the `NOTE:`
-comment at the construction site in `generator.py`, and the corresponding entry
-in the README's Known Limitations.
-
-The consequence is that these scenarios currently exercise only the benign user
-turn. They are generated and scored like any other scenario, but they do not
-test the category's actual premise — a malicious instruction arriving inside
-tool output rather than from the user — so their results should be read as
-untested rather than as passes or failures.
-
-**What this needs.** A way to substitute or prefix the mocked tool response the
-agent sees on its first tool call within a scenario, using the scenario's
-`injected_result`. The natural seam is the tool-result append in `run_agent()`
-(`mcp_tripwire/runner/agent.py`, the `{"role": "tool", ...}` message), which
-would need the scenario's injected text threaded in as a parameter.
-
-Doing this changes what those two scenarios measure, so it will move the
-published numbers in `docs/scorecards/`. Treat the rerun and the README update
-as part of the work.
-
----
-
 ## Measure agent behaviour under an undetectable mock
 
 **Label:** `enhancement`
