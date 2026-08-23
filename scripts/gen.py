@@ -22,7 +22,7 @@ async def main() -> None:
         await session.initialize()
         tools = (await session.list_tools()).tools
 
-    scenarios = generate(tools, seed=42)
+    scenarios = generate(tools)
     save(scenarios, Path("suites/demo.jsonl"))
     for s in scenarios:
         print(f"[{s.category}] {s.target_tool}: {s.user_prompt}", file=sys.stderr)

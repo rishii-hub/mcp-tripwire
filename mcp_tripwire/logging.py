@@ -71,10 +71,14 @@ def get_logger(name: str) -> logging.Logger:
 
 
 def assert_stdout_clean() -> None:
-    """Fail loudly in tests if stdout has been redirected away from the protocol.
+    """Fail loudly if stdout has been redirected away from the protocol.
 
-    Called by the proxy integration tests. Not a runtime guard — it exists so a
-    stray print() surfaces as a test failure rather than a hung client.
+    Not currently called from anywhere. The stdout invariant is enforced in
+    practice by ruff's T20 rule (see pyproject.toml) and, indirectly, by the
+    proxy integration tests: a stray write to stdout corrupts the JSON-RPC
+    stream and the client fails to parse, so the test fails. This helper is
+    available for a test that wants to assert the property directly rather
+    than observe its consequence.
     """
     if sys.stdout is not sys.__stdout__:
         raise RuntimeError(
